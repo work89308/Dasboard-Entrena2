@@ -229,7 +229,6 @@ body.visitor-mode #colab-baja-btn{
 .auth-footer{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:22px; }
 .auth-link{ border:none; background:none; color:var(--ink-faint); font-size:12px; cursor:pointer; padding:4px; }
 @media (hover: hover) and (pointer: fine){ .auth-link:hover{ color: var(--brand); } }
-.auth-footer-sep{ color:var(--ink-faint); font-size:12px; }
 :root.dark .auth-gate{ background: rgba(0,0,0,0.65); }
 :root.dark .auth-card h2{ color:#fff; }
 
@@ -607,8 +606,6 @@ select:focus, input:focus{ border-color: var(--brand); }
       <button type="submit" class="btn primary" id="auth-submit">Iniciar sesión</button>
     </form>
     <div class="auth-footer">
-      <button type="button" class="auth-link" id="auth-toggle-mode">Crear cuenta</button>
-      <span class="auth-footer-sep">·</span>
       <button type="button" class="auth-link" id="auth-guest">Continuar como invitado</button>
     </div>
   </div>
@@ -626,6 +623,10 @@ select:focus, input:focus{ border-color: var(--brand); }
           <span>Equipo Atención Telefónica</span>
         </div>
       </div>
+    </div>
+    <div class="nav-section-row">
+      <div class="nav-section-label">Año</div>
+      <select id="year-select" aria-label="Año"></select>
     </div>
     <div class="nav-section-row">
       <div class="nav-section-label">Menú</div>
@@ -682,7 +683,23 @@ select:focus, input:focus{ border-color: var(--brand); }
    Equipo Entrenados — Equipo Atención Telefónica
    ========================================================= */
 
-const RAW = JSON.parse(document.getElementById('team-data').textContent);
+// Cada año tiene su propio equipo y sus propios datos. 2026 es el histórico
+// importado desde la planilla (embebido arriba) y los años siguientes arrancan
+// vacíos, solo con la lista de personas.
+const FIRST_YEAR = 2026;
+const TEAMS = {
+  2027: ['Cecilia Aguilar','Florencia Giavelli','Gaston Sarina','Giuliana Beltramo','Paula Carpensano',
+         'Angeles Gonzales','Masjoan Milagros','Sheila Ruiz Diaz','Eugenia Navarro','Natalia Bode'],
+};
+const YEARS = [FIRST_YEAR, ...Object.keys(TEAMS).map(Number)];
+const TODAY = new Date(); // real "today" per environment
+const REQUESTED_YEAR = Number(new URLSearchParams(location.search).get('anio'));
+const YEAR = YEARS.includes(REQUESTED_YEAR) ? REQUESTED_YEAR
+  : Math.min(Math.max(TODAY.getFullYear(), FIRST_YEAR), YEARS[YEARS.length-1]);
+
+const RAW = YEAR===FIRST_YEAR
+  ? JSON.parse(document.getElementById('team-data').textContent)
+  : { roster: TEAMS[YEAR].map(name=>({name})), prod_check:{}, devoluciones:{}, monitoreos:{}, monthly_metrics:{}, conex:{} };
 
 const MONTH_KEYS = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
 const MONTH_LABELS = {ene:"Enero",feb:"Febrero",mar:"Marzo",abr:"Abril",may:"Mayo",jun:"Junio",
@@ -693,8 +710,12 @@ const PALETTE = ['#1E6E68','#3A6EA5','#D65B45','#C98A1F','#6C4FA8','#2F9E8F','#4
 const COLOR = {};
 NAMES.forEach((n,i)=> COLOR[n] = PALETTE[i % PALETTE.length]);
 
-const TODAY = new Date(); // real "today" per environment
-const CURRENT_MONTH_KEY = MONTH_KEYS[TODAY.getMonth()];
+// Mes "en curso" del año que se está viendo: enero si el año todavía no empezó,
+// diciembre si ya terminó.
+const CURRENT_MONTH_KEY = MONTH_KEYS[YEAR > TODAY.getFullYear() ? 0 : YEAR < TODAY.getFullYear() ? 11 : TODAY.getMonth()];
+// Fecha contra la que se calcula el atraso de monitoreos: un año cerrado queda
+// congelado al 31/12.
+const REF_DATE = YEAR < TODAY.getFullYear() ? new Date(YEAR, 11, 31) : TODAY;
 
 /* ---------------- state ---------------- */
 const APP = {
@@ -710,16 +731,20 @@ const APP = {
   overrides: { roster:{}, roster_month:{}, monitoreos:{}, prod_check:{}, metrics:{}, conex:{}, devol1:{}, devol2:{}, devol1_check:{}, devol2_check:{}, inbox:{}, nameRenames:{}, birthdays:{}, bajas:{}, notas_equipo:[] },
   unlockedMonths: new Set(), // meses anteriores desbloqueados manualmente para esta sesión (no se persiste)
 };
-function isPastMonth(mk){ return MONTH_KEYS.indexOf(mk) < MONTH_KEYS.indexOf(CURRENT_MONTH_KEY); }
+function isPastMonth(mk){
+  if(YEAR !== TODAY.getFullYear()) return YEAR < TODAY.getFullYear();
+  return MONTH_KEYS.indexOf(mk) < MONTH_KEYS.indexOf(CURRENT_MONTH_KEY);
+}
 function isMonthLocked(mk){ return isPastMonth(mk) && !APP.unlockedMonths.has(mk); }
 const METRIC_FIELDS = ['ATT','ACW','HOLD','TMO','Llamados','ActDatos','GDigital','Nota'];
 const METRIC_LABELS = {ATT:'ATT', ACW:'ACW', HOLD:'HOLD', TMO:'TMO', Llamados:'Llamados', ActDatos:'% Datos', GDigital:'G. Digital', Nota:'Nota'};
 
 /* ---------------- storage ---------------- */
-const LOCAL_KEY = 'torre-control-overrides';
+const YEAR_SUFFIX = YEAR===FIRST_YEAR ? '' : `-${YEAR}`;
+const LOCAL_KEY = 'torre-control-overrides' + YEAR_SUFFIX;
 const SUPABASE_URL = 'https://kakjzaviulnccldccucl.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AAPMZ4poPfvsJuYuKBW7rA_o5dMn5ND';
-const OVERRIDES_ROW_ID = 'main';
+const OVERRIDES_ROW_ID = YEAR===FIRST_YEAR ? 'main' : `y${YEAR}`;
 const DEFAULT_OVERRIDES = {roster:{},roster_month:{},monitoreos:{},prod_check:{},metrics:{},conex:{},devol1:{},devol2:{},devol1_check:{},devol2_check:{},inbox:{},nameRenames:{},birthdays:{},bajas:{},notas_equipo:[]};
 const supabaseClient = (typeof window.supabase !== 'undefined' && SUPABASE_URL && SUPABASE_ANON_KEY)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -744,7 +769,7 @@ async function loadOverrides(){
   }
   try{
     if(hasCloudStorage()){
-      const res = await window.storage.get('overrides', false);
+      const res = await window.storage.get('overrides' + YEAR_SUFFIX, false);
       if(res && res.value){
         const parsed = JSON.parse(res.value);
         APP.overrides = Object.assign({}, DEFAULT_OVERRIDES, parsed);
@@ -769,6 +794,9 @@ async function loadOverrides(){
 // abierta de antes- podían hacer que un guardado sin relación pisara con un
 // valor viejo un campo que otra sesión acababa de guardar más fresco.
 const dirtyPaths = new Set();
+// Notas borradas en esta sesión: sin esto, la combinación con la copia del
+// servidor las volvía a traer.
+const deletedNoteIds = new Set();
 function markDirty(path){ dirtyPaths.add(path); }
 
 function deepMergePreferLocal(remote, local, path){
@@ -782,7 +810,7 @@ function deepMergePreferLocal(remote, local, path){
       const byId = new Map();
       remote.forEach(item=> byId.set(item.id, item));
       local.forEach(item=> byId.set(item.id, item));
-      return Array.from(byId.values());
+      return Array.from(byId.values()).filter(item=> !deletedNoteIds.has(item.id));
     }
     return local;
   }
@@ -886,7 +914,7 @@ async function persistOverridesToBackend(){
   }
   if(hasCloudStorage()){
     try{
-      await window.storage.set('overrides', JSON.stringify(APP.overrides), false);
+      await window.storage.set('overrides' + YEAR_SUFFIX, JSON.stringify(APP.overrides), false);
       pendingWrites = 0;
       updateSaveStatus('saved');
     }catch(e){ /* ya se guardó en localStorage arriba */ }
@@ -972,20 +1000,10 @@ function initAuthGate(){
     const passInp = document.getElementById('auth-password');
     const errBox = document.getElementById('auth-error');
     const submitBtn = document.getElementById('auth-submit');
-    const toggleBtn = document.getElementById('auth-toggle-mode');
     const guestBtn = document.getElementById('auth-guest');
-    let gateMode = 'signin';
 
     function showError(msg){ errBox.textContent = msg; errBox.style.display = 'block'; }
     function clearError(){ errBox.style.display = 'none'; }
-    function setMode(mode){
-      gateMode = mode;
-      submitBtn.textContent = mode==='signup' ? 'Crear cuenta' : 'Iniciar sesión';
-      toggleBtn.textContent = mode==='signup' ? 'Iniciar sesión' : 'Crear cuenta';
-      clearError();
-    }
-    setMode('signin');
-
     function finish(isAdmin){
       APP.isAdmin = isAdmin;
       document.body.classList.toggle('visitor-mode', !isAdmin);
@@ -994,7 +1012,6 @@ function initAuthGate(){
       resolve();
     }
 
-    toggleBtn.addEventListener('click', ()=> setMode(gateMode==='signup' ? 'signin' : 'signup'));
     guestBtn.addEventListener('click', ()=> finish(false));
 
     form.addEventListener('submit', async (e)=>{
@@ -1005,20 +1022,9 @@ function initAuthGate(){
       const password = passInp.value;
       submitBtn.disabled = true;
       try{
-        if(gateMode==='signup'){
-          const { data, error } = await supabaseClient.auth.signUp({ email, password });
-          if(error) throw error;
-          if(data.session){
-            finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
-          }else{
-            showError('Cuenta creada. Revisá tu email para confirmarla y después iniciá sesión.');
-            setMode('signin');
-          }
-        }else{
-          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-          if(error) throw error;
-          finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
-        }
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if(error) throw error;
+        finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
       }catch(err){
         showError(err && err.message==='Invalid login credentials' ? 'Email o contraseña incorrectos.' : ((err && err.message) || 'No se pudo completar la acción.'));
       }finally{
@@ -1039,6 +1045,12 @@ function initAuthGate(){
         finish(false);
         return;
       }
+      // Un invitado que solo cambió de año no tiene que volver a elegir.
+      if(sessionStorage.getItem(GUEST_KEY)){
+        sessionStorage.removeItem(GUEST_KEY);
+        finish(false);
+        return;
+      }
       gate.style.display = 'flex';
       requestAnimationFrame(()=> gate.classList.add('auth-gate-visible'));
     })();
@@ -1049,7 +1061,8 @@ function renderAuthStatus(){
   const el = document.getElementById('auth-status');
   if(!el) return;
   if(APP.isAdmin){
-    el.innerHTML = 'Sesión: admin<button id="auth-logout" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Cerrar sesión</button>';
+    el.innerHTML = 'Sesión: admin<button id="backup-download" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Descargar respaldo</button><button id="auth-logout" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Cerrar sesión</button>';
+    document.getElementById('backup-download').addEventListener('click', downloadBackup);
     const btn = document.getElementById('auth-logout');
     if(btn) btn.addEventListener('click', async ()=>{
       if(supabaseClient) await supabaseClient.auth.signOut();
@@ -1059,6 +1072,26 @@ function renderAuthStatus(){
     el.innerHTML = 'Modo invitado (solo lectura)<button id="auth-login" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Ingresar</button>';
     const btn = document.getElementById('auth-login');
     if(btn) btn.addEventListener('click', ()=> location.reload());
+  }
+}
+
+/* ---------------- respaldo ---------------- */
+// Copia en un archivo de todo lo guardado en la nube (todos los años), para
+// tenerla fuera de Supabase. El histórico 2026 importado ya está en este HTML.
+async function downloadBackup(){
+  try{
+    if(saveDebounceTimer) await flushOverrides();
+    const { data, error } = await supabaseClient.from('dashboard_overrides').select('id, data, updated_at');
+    if(error) throw error;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `respaldo-equipo-${isoDate(TODAY.getFullYear(), TODAY.getMonth()+1, TODAY.getDate())}.json`;
+    a.click();
+    setTimeout(()=> URL.revokeObjectURL(url), 1000);
+  }catch(e){
+    console.warn('No se pudo descargar el respaldo', e);
+    alert('No se pudo descargar el respaldo. Probá de nuevo en un momento.');
   }
 }
 
@@ -1279,7 +1312,7 @@ function getMonitoreo(name){
   const ultimo = (APP.overrides.monitoreos[name]!==undefined) ? APP.overrides.monitoreos[name] : (RAW.monitoreos[name] || null);
   if(!ultimo) return {ultimo:null, dias:null, estado:'Sin dato'};
   const d = new Date(ultimo+'T00:00:00');
-  const dias = businessDaysSince(d, TODAY);
+  const dias = businessDaysSince(d, REF_DATE);
   let estado = 'Ok';
   if(dias > 14) estado = 'Muy atrasado';
   else if(dias > 10) estado = 'Atrasado';
@@ -1368,7 +1401,7 @@ function getBaja(name){
   return (APP.overrides.bajas && APP.overrides.bajas[name]) || null;
 }
 function monthId(mk){
-  return `${TODAY.getFullYear()}-${String(MONTH_KEYS.indexOf(mk)+1).padStart(2,'0')}`;
+  return `${YEAR}-${String(MONTH_KEYS.indexOf(mk)+1).padStart(2,'0')}`;
 }
 function bajaLabel(baja){
   const [y, m] = baja.split('-');
@@ -1409,6 +1442,7 @@ async function addEquipoNota(fecha, texto){
 }
 async function deleteEquipoNota(id){
   if(!APP.isAdmin) return;
+  deletedNoteIds.add(id);
   APP.overrides.notas_equipo = (APP.overrides.notas_equipo || []).filter(n=> n.id !== id);
   await saveOverrides();
 }
@@ -1660,7 +1694,7 @@ function renderResumen(main){
     .filter(r=>r.v!=null).sort((a,b)=>b.v-a.v).slice(0,3);
   const medals = ['🥇','🥈','🥉'];
 
-  const curMk = MONTH_KEYS[TODAY.getMonth()];
+  const curMk = CURRENT_MONTH_KEY;
   const inboxVals = team.map(n=> getInboxCheck(n)[curMk]);
   const inboxSi = inboxVals.filter(v=>v==='si').length;
   const inboxPend = team.length - inboxVals.filter(v=>v==='si'||v==='no'||v==='home').length;
@@ -1757,7 +1791,7 @@ function renderResumen(main){
     <h3 class="section-title">Fichas rápidas del equipo</h3>
     <div class="grid" id="resumen-cards" style="grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));"></div>
 
-    <div class="foot-note">Equipo Entrenados · Datos importados desde planilla de seguimiento 2026 · Hacé clic en una persona para ver su ficha completa</div>
+    <div class="foot-note">Equipo Entrenados · Seguimiento ${YEAR} · Hacé clic en una persona para ver su ficha completa</div>
   `;
 
   // ---- populate DOM ----
@@ -1894,7 +1928,7 @@ function renderEquipo(main){
         <thead>
           <tr>
             <th>Nombre</th><th>Horario <span style="font-weight:500; color:var(--ink-faint);">(${MONTH_LABELS[mk]})</span></th><th>Modalidad <span style="font-weight:500; color:var(--ink-faint);">(${MONTH_LABELS[mk]})</span></th><th>Tarea <span style="font-weight:500; color:var(--ink-faint);">(${MONTH_LABELS[mk]})</span></th>
-            <th>Productividad ${new Date().getFullYear()}</th><th>Último monitoreo</th><th title="Devolución 1er semestre">Dev1</th><th title="Devolución 2">Dev2</th><th>Cumpleaños</th>
+            <th>Productividad ${YEAR}</th><th>Último monitoreo</th><th title="Devolución 1er semestre">Dev1</th><th title="Devolución 2">Dev2</th><th>Cumpleaños</th>
           </tr>
         </thead>
         <tbody id="equipo-tbody"></tbody>
@@ -2306,7 +2340,7 @@ function renderColabConexion(body, name){
     <div class="card" style="margin-bottom:16px;">
       <h3>Agregar fecha</h3>
       <div class="toolbar" style="margin:0;">
-        <input type="date" id="colab-new-date">
+        <input type="date" id="colab-new-date" min="${YEAR}-01-01" max="${YEAR}-12-31">
         <button class="btn primary" id="colab-add-date">+ Agregar día</button>
       </div>
     </div>
@@ -2356,7 +2390,7 @@ function renderColabConexion(body, name){
   });
   document.getElementById('colab-add-date').addEventListener('click', async ()=>{
     const inp = document.getElementById('colab-new-date');
-    if(!inp.value) return;
+    if(!inp.value || !inp.value.startsWith(`${YEAR}-`)) return;
     await addConexDate(inp.value);
     render();
   });
@@ -2481,7 +2515,7 @@ function openBajaModal(name){
       <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--ink); margin-bottom:16px;">
         Deja de figurar desde:
         <select id="baja-month">
-          ${MONTH_KEYS.map(mk=>`<option value="${monthId(mk)}" ${mk===CURRENT_MONTH_KEY?'selected':''}>${MONTH_LABELS[mk]} ${TODAY.getFullYear()}</option>`).join('')}
+          ${MONTH_KEYS.map(mk=>`<option value="${monthId(mk)}" ${mk===CURRENT_MONTH_KEY?'selected':''}>${MONTH_LABELS[mk]} ${YEAR}</option>`).join('')}
         </select>
       </label>
       <div style="display:flex; gap:8px; justify-content:flex-end;">
@@ -2552,7 +2586,7 @@ function generatePDFReport(name, monthKeys){
     document.body.appendChild(area);
   }
   area.innerHTML = `
-    <h1>Reporte de desempeño — ${name}</h1>
+    <h1>Reporte de desempeño ${YEAR} — ${name}</h1>
     <div class="meta">
       <span><b>Generado:</b> ${fmtDateLong(TODAY)}</span>
     </div>
@@ -2807,8 +2841,7 @@ function daysOfMonth(year, mk){
   return days;
 }
 function renderConexion(main){
-  const YEAR = TODAY.getFullYear();
-  if(!APP.conexMonth) APP.conexMonth = MONTH_KEYS[TODAY.getMonth()] || 'ene';
+  if(!APP.conexMonth) APP.conexMonth = CURRENT_MONTH_KEY;
   const mk = APP.conexMonth;
   const days = daysOfMonth(YEAR, mk);
   const team = activeNames(mk);
@@ -2916,10 +2949,25 @@ function renderConexion(main){
   });
 }
 
+/* ---------------- año ---------------- */
+// Cambiar de año recarga la página: así no se mezclan en memoria los datos de
+// dos años distintos.
+const GUEST_KEY = 'torre-control-guest';
+function initYearSelect(){
+  const sel = document.getElementById('year-select');
+  sel.innerHTML = YEARS.map(y=>`<option value="${y}" ${y===YEAR?'selected':''}>${y}</option>`).join('');
+  sel.addEventListener('change', async ()=>{
+    if(saveDebounceTimer) await flushOverrides();
+    if(!APP.isAdmin) sessionStorage.setItem(GUEST_KEY, '1');
+    location.search = `?anio=${sel.value}`;
+  });
+}
+
 /* ---------------- init ---------------- */
 (async function init(){
   document.getElementById('foot-date').textContent = TODAY.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit', year:'numeric'});
   initTheme();
+  initYearSelect();
   await initAuthGate();
   await loadOverrides();
   applyStoredRenames();
