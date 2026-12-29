@@ -229,7 +229,6 @@ body.visitor-mode #colab-baja-btn{
 .auth-footer{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:22px; }
 .auth-link{ border:none; background:none; color:var(--ink-faint); font-size:12px; cursor:pointer; padding:4px; }
 @media (hover: hover) and (pointer: fine){ .auth-link:hover{ color: var(--brand); } }
-.auth-footer-sep{ color:var(--ink-faint); font-size:12px; }
 :root.dark .auth-gate{ background: rgba(0,0,0,0.65); }
 :root.dark .auth-card h2{ color:#fff; }
 
@@ -607,8 +606,6 @@ select:focus, input:focus{ border-color: var(--brand); }
       <button type="submit" class="btn primary" id="auth-submit">Iniciar sesión</button>
     </form>
     <div class="auth-footer">
-      <button type="button" class="auth-link" id="auth-toggle-mode">Crear cuenta</button>
-      <span class="auth-footer-sep">·</span>
       <button type="button" class="auth-link" id="auth-guest">Continuar como invitado</button>
     </div>
   </div>
@@ -1003,20 +1000,10 @@ function initAuthGate(){
     const passInp = document.getElementById('auth-password');
     const errBox = document.getElementById('auth-error');
     const submitBtn = document.getElementById('auth-submit');
-    const toggleBtn = document.getElementById('auth-toggle-mode');
     const guestBtn = document.getElementById('auth-guest');
-    let gateMode = 'signin';
 
     function showError(msg){ errBox.textContent = msg; errBox.style.display = 'block'; }
     function clearError(){ errBox.style.display = 'none'; }
-    function setMode(mode){
-      gateMode = mode;
-      submitBtn.textContent = mode==='signup' ? 'Crear cuenta' : 'Iniciar sesión';
-      toggleBtn.textContent = mode==='signup' ? 'Iniciar sesión' : 'Crear cuenta';
-      clearError();
-    }
-    setMode('signin');
-
     function finish(isAdmin){
       APP.isAdmin = isAdmin;
       document.body.classList.toggle('visitor-mode', !isAdmin);
@@ -1025,7 +1012,6 @@ function initAuthGate(){
       resolve();
     }
 
-    toggleBtn.addEventListener('click', ()=> setMode(gateMode==='signup' ? 'signin' : 'signup'));
     guestBtn.addEventListener('click', ()=> finish(false));
 
     form.addEventListener('submit', async (e)=>{
@@ -1036,20 +1022,9 @@ function initAuthGate(){
       const password = passInp.value;
       submitBtn.disabled = true;
       try{
-        if(gateMode==='signup'){
-          const { data, error } = await supabaseClient.auth.signUp({ email, password });
-          if(error) throw error;
-          if(data.session){
-            finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
-          }else{
-            showError('Cuenta creada. Revisá tu email para confirmarla y después iniciá sesión.');
-            setMode('signin');
-          }
-        }else{
-          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-          if(error) throw error;
-          finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
-        }
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if(error) throw error;
+        finish(email.toLowerCase()===ADMIN_EMAIL.toLowerCase());
       }catch(err){
         showError(err && err.message==='Invalid login credentials' ? 'Email o contraseña incorrectos.' : ((err && err.message) || 'No se pudo completar la acción.'));
       }finally{
@@ -1086,7 +1061,8 @@ function renderAuthStatus(){
   const el = document.getElementById('auth-status');
   if(!el) return;
   if(APP.isAdmin){
-    el.innerHTML = 'Sesión: admin<button id="auth-logout" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Cerrar sesión</button>';
+    el.innerHTML = 'Sesión: admin<button id="backup-download" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Descargar respaldo</button><button id="auth-logout" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Cerrar sesión</button>';
+    document.getElementById('backup-download').addEventListener('click', downloadBackup);
     const btn = document.getElementById('auth-logout');
     if(btn) btn.addEventListener('click', async ()=>{
       if(supabaseClient) await supabaseClient.auth.signOut();
@@ -1096,6 +1072,26 @@ function renderAuthStatus(){
     el.innerHTML = 'Modo invitado (solo lectura)<button id="auth-login" class="theme-toggle-btn" style="display:inline-flex; padding:2px 6px; margin:2px 0 0 0;">Ingresar</button>';
     const btn = document.getElementById('auth-login');
     if(btn) btn.addEventListener('click', ()=> location.reload());
+  }
+}
+
+/* ---------------- respaldo ---------------- */
+// Copia en un archivo de todo lo guardado en la nube (todos los años), para
+// tenerla fuera de Supabase. El histórico 2026 importado ya está en este HTML.
+async function downloadBackup(){
+  try{
+    if(saveDebounceTimer) await flushOverrides();
+    const { data, error } = await supabaseClient.from('dashboard_overrides').select('id, data, updated_at');
+    if(error) throw error;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `respaldo-equipo-${isoDate(TODAY.getFullYear(), TODAY.getMonth()+1, TODAY.getDate())}.json`;
+    a.click();
+    setTimeout(()=> URL.revokeObjectURL(url), 1000);
+  }catch(e){
+    console.warn('No se pudo descargar el respaldo', e);
+    alert('No se pudo descargar el respaldo. Probá de nuevo en un momento.');
   }
 }
 
