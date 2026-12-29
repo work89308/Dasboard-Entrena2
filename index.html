@@ -2122,7 +2122,10 @@ function modalidadSelect(name, current, mk){
     ${list.map(o=>`<option value="${o}" ${current===o?'selected':''}>${o}</option>`).join('')}
   </select>`;
 }
-const HORARIO_OPTIONS = ['12 – 19','9 – 16','8 – 15','8 – 16','7 – 14','CORTADO'];
+// Desde 2027 cambian los turnos; 2026 conserva los suyos para el historial.
+const HORARIO_OPTIONS = YEAR===FIRST_YEAR
+  ? ['12 – 19','9 – 16','8 – 15','8 – 16','7 – 14','CORTADO']
+  : ['7 – 14','10 – 17','9 – 16','8 – 15','8 – 16'];
 function horarioSelect(name, current, mk){
   const list = (current && !HORARIO_OPTIONS.includes(current)) ? [...HORARIO_OPTIONS, current] : HORARIO_OPTIONS;
   return `<select data-field="horario" data-name="${name}" data-month="${mk||''}" class="pill">
