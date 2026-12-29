@@ -297,8 +297,8 @@ body.visitor-mode #colab-baja-btn{
 @keyframes kpiFadeIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:translateY(0); } }
 .grid-2{ grid-template-columns: 1.4fr 1fr; }
 .grid-3{ grid-template-columns: repeat(3, 1fr); }
-.grid-2.grid-mon{ grid-template-columns: minmax(0,1fr); }
-@media (min-width: 1600px){ .grid-2.grid-mon{ grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); } }
+/* Monitoreos conserva su diseño anterior (nombres en dos líneas si no entran) */
+.grid-mon .name-cell, .grid-mon .badge{ white-space:normal; }
 .card{
   background: var(--bg-panel); border:none; border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 20px;
@@ -518,7 +518,6 @@ select:focus, input:focus{ border-color: var(--brand); }
 :root.dark .metric-input.locked, :root.dark .conex-input.locked{ background:#1D2A2B; color:var(--ink-soft); }
 .seg button{ white-space:nowrap; }
 .seg button[data-month]{ padding-left:8px; padding-right:8px; }
-.grid > *{ min-width:0; }
 .seg button .tab-lock{ display:inline-block; width:10px; height:10px; margin-left:3px; opacity:.6; vertical-align:-1px; }
 .seg button .tab-lock svg{ display:block; width:100%; height:100%; }
 .lock-mini-btn{ display:inline-block; margin-left:6px; color:var(--ink-faint); vertical-align:-2px; }
@@ -2714,7 +2713,7 @@ function renderMonitoreos(main){
       </div>
     </div>
     ${atrasados.length && !APP.bannerDismissed.monitoreos ? `<div class="banner">${iconAlert()} <span><b>${atrasados.length}</b> colaborador${atrasados.length>1?'es':''} llevan más de 10 días sin monitoreo.</span><button class="banner-close" data-banner="monitoreos" title="Cerrar">✕</button></div>` : (!atrasados.length ? `<div class="banner banner-ok">${iconOk()} <span>Todo el equipo está al día con sus monitoreos.</span></div>` : '')}
-    <div class="grid grid-2 grid-mon" style="margin-bottom:16px;">
+    <div class="grid grid-2 grid-mon" style="grid-template-columns:1fr 1.5fr; margin-bottom:16px;">
       <div class="card">
         <h3>Monitoreo Express</h3>
         <div class="scroll-x">
