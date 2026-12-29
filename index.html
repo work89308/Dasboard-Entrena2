@@ -297,6 +297,8 @@ body.visitor-mode #colab-baja-btn{
 @keyframes kpiFadeIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:translateY(0); } }
 .grid-2{ grid-template-columns: 1.4fr 1fr; }
 .grid-3{ grid-template-columns: repeat(3, 1fr); }
+.grid-2.grid-mon{ grid-template-columns: minmax(0,1fr); }
+@media (min-width: 1600px){ .grid-2.grid-mon{ grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); } }
 .card{
   background: var(--bg-panel); border:none; border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 20px;
@@ -367,7 +369,7 @@ tr:last-child td{ border-bottom:none; }
   tbody tr:hover td:first-child{ box-shadow: inset 3px 0 0 0 var(--brand); }
 }
 #mon-tbody td, #inbox-tbody td{ height:52px; }
-.name-cell{ display:flex; align-items:center; gap:9px; }
+.name-cell{ display:flex; align-items:center; gap:9px; white-space:nowrap; }
 @media (hover: hover) and (pointer: fine){ .name-cell[data-open]:hover span{ color: var(--brand); } }
 .name-cell[data-open]{ cursor:pointer; }
 .name-cell-actions{ display:flex; align-items:center; gap:2px; margin-left:auto; flex-shrink:0; }
@@ -390,7 +392,7 @@ tr:last-child td{ border-bottom:none; }
 /* badges */
 .badge{
   display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:600;
-  padding: 4px 10px; border-radius:20px;
+  padding: 4px 10px; border-radius:20px; white-space:nowrap;
 }
 .badge.ok{ background: var(--brand-soft); color: var(--brand); }
 .badge.warn{ background: var(--accent-amber-soft); color:#8A5F09; }
@@ -464,7 +466,8 @@ tr:last-child td{ border-bottom:none; }
 .rankbar-name{ width:88px; font-size:11.5px; color:var(--ink-soft); flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .rankbar-track{ flex:1; background:#F0F3F3; border-radius:6px; height:14px; overflow:hidden; }
 .rankbar-fill{ height:100%; border-radius:6px; }
-.rankbar-val{ width:40px; text-align:right; font-size:11.5px; font-weight:600; color:var(--brand-dark); flex-shrink:0; font-variant-numeric: tabular-nums; }
+.rankbar-val{ width:52px; text-align:right; font-size:11.5px; font-weight:600; color:var(--brand-dark); flex-shrink:0; font-variant-numeric: tabular-nums; }
+.rankbar-val.none{ font-weight:500; color:var(--ink-faint); white-space:nowrap; }
 .donut-wrap{ display:flex; align-items:center; justify-content:center; padding:6px 0; }
 .donut-center{ font-family:var(--font-display); font-weight:700; color:var(--brand-dark); font-variant-numeric: tabular-nums; }
 
@@ -513,7 +516,11 @@ select:focus, input:focus{ border-color: var(--brand); }
 /* locked (previous months) */
 .metric-input.locked, .conex-input.locked{ background:#F2F5F5; color:var(--ink-soft); cursor:not-allowed; border-style:dashed; }
 :root.dark .metric-input.locked, :root.dark .conex-input.locked{ background:#1D2A2B; color:var(--ink-soft); }
-.seg button .tab-lock{ width:9px; height:9px; margin-left:3px; opacity:.6; vertical-align:-1px; }
+.seg button{ white-space:nowrap; }
+.seg button[data-month]{ padding-left:8px; padding-right:8px; }
+.grid > *{ min-width:0; }
+.seg button .tab-lock{ display:inline-block; width:10px; height:10px; margin-left:3px; opacity:.6; vertical-align:-1px; }
+.seg button .tab-lock svg{ display:block; width:100%; height:100%; }
 .lock-mini-btn{ display:inline-block; margin-left:6px; color:var(--ink-faint); vertical-align:-2px; }
 .lock-mini-btn svg{ width:12px; height:12px; }
 .badge.neutral svg{ width:11px; height:11px; }
@@ -1597,13 +1604,13 @@ function conexDatesSorted(){
 }
 /* ---------------- gráficos propios (SVG/CSS puro, no dependen de internet) ---------------- */
 function rankBarsHtml(rows, unit){
-  if(!rows.length) return `<div class="empty" style="padding:16px 0; text-align:center; color:var(--ink-faint); font-size:12.5px;">Sin datos cargados aún.</div>`;
+  if(!rows.some(r=>typeof r.v==='number')) return `<div class="empty" style="padding:16px 0; text-align:center; color:var(--ink-faint); font-size:12.5px;">Sin datos cargados aún.</div>`;
   const max = Math.max(1, ...rows.map(r=>r.v||0));
   return rows.map(r=>`
     <div class="rankbar-row">
       <span class="rankbar-name">${r.name.split(' ')[0]} ${r.name.split(' ')[1]?.[0]||''}.</span>
-      <div class="rankbar-track"><div class="rankbar-fill" style="width:${Math.max(3,(r.v/max)*100)}%; background:linear-gradient(90deg, ${COLOR[r.name]}99, ${COLOR[r.name]});"></div></div>
-      <span class="rankbar-val">${typeof r.v==='number'? r.v.toFixed(0):'—'}${unit||''}</span>
+      <div class="rankbar-track"><div class="rankbar-fill" style="width:${typeof r.v==='number' ? Math.max(3,(r.v/max)*100) : 0}%; background:linear-gradient(90deg, ${COLOR[r.name]}99, ${COLOR[r.name]});"></div></div>
+      ${typeof r.v==='number' ? `<span class="rankbar-val">${r.v.toFixed(0)}${unit||''}</span>` : '<span class="rankbar-val none">Sin dato</span>'}
     </div>`).join('');
 }
 function donutSvg(parts){
@@ -1859,8 +1866,8 @@ function renderResumen(main){
     {label:'Muy atrasado', val: monitoreoRows.filter(r=>r.dias!=null && r.dias>14).length, color:'var(--status-bad)'},
   ]);
 
-  const rankSorted = team.map(n=>({name:n, v: (metrics[n] && typeof metrics[n].GDigital==='number') ? metrics[n].GDigital : 0}))
-    .sort((a,b)=>b.v-a.v);
+  const rankSorted = team.map(n=>({name:n, v: (metrics[n] && typeof metrics[n].GDigital==='number') ? metrics[n].GDigital : null}))
+    .sort((a,b)=>(b.v ?? -1)-(a.v ?? -1));
   document.getElementById('chart-rank').innerHTML = rankBarsHtml(rankSorted, '');
 
   main.querySelectorAll('.banner-close').forEach(btn=>{
@@ -1908,7 +1915,6 @@ function renderEquipo(main){
     <div class="topbar">
       <div>
         <h1>Equipo</h1>
-        <p>Horarios, modalidad de trabajo y seguimiento de tareas. Horario, modalidad y tarea se guardan por mes, porque cambian según el período. Hacé clic en un dato para editarlo. Usá el lápiz junto al nombre solo para corregir cómo está escrito. Si alguien deja el equipo, no lo renombres (sus datos pasarían a la persona nueva): desactivá su perfil desde su ficha.</p>
       </div>
     </div>
 
@@ -1940,7 +1946,6 @@ function renderEquipo(main){
 
     <div class="card" style="margin-top:16px;">
       <h3>Notas del equipo</h3>
-      <p class="foot-note" style="text-align:left; margin:-8px 0 14px 0;">Registrá acá avisos o eventos puntuales del equipo: demoras en el logueo, incidentes del sistema, etc.</p>
       <div class="toolbar" style="margin-bottom:14px;">
         <input type="date" id="equipo-nota-fecha" value="${isoDate(TODAY.getFullYear(), TODAY.getMonth()+1, TODAY.getDate())}">
         <input type="text" id="equipo-nota-texto" placeholder="Ej: demora en el logueo por caída del sistema" style="flex:1; min-width:220px;">
@@ -1948,7 +1953,6 @@ function renderEquipo(main){
       </div>
       <div id="equipo-notas-list"></div>
     </div>
-    <div class="foot-note">Los cambios se guardan automáticamente en Supabase.</div>
   `;
   document.getElementById('equipo-month-tabs').addEventListener('click', (e)=>{
     const btn = e.target.closest('button[data-month]');
@@ -2111,7 +2115,7 @@ function bajasNoteHtml(mk){
   const fuera = NAMES.filter(n=> !isActiveIn(n, mk));
   if(!fuera.length) return '';
   return `<div class="foot-note" style="text-align:left; margin-top:12px;">Ya no están en el equipo en ${MONTH_LABELS[mk]}: ${fuera.map(n=>
-    `<span data-open="${n}" style="cursor:pointer; text-decoration:underline; font-weight:600;">${n}</span> (desde ${bajaLabel(getBaja(n))})`).join(', ')}. Hacé clic en el nombre para ver su ficha e historial.</div>`;
+    `<span data-open="${n}" style="cursor:pointer; text-decoration:underline; font-weight:600;">${n}</span> (desde ${bajaLabel(getBaja(n))})`).join(', ')}.</div>`;
 }
 function modalidadSelect(name, current, mk){
   const opts = ['Central','Home','Palomitas','1ro de Mayo','Otro'];
@@ -2216,7 +2220,6 @@ function renderColaborador(main){
       ${baja ? `<span class="badge neutral">${isActiveIn(name) ? 'Sale del equipo en' : 'Fuera del equipo desde'} ${bajaLabel(baja)}</span>` : ''}
       <button class="btn" id="colab-baja-btn">${baja ? 'Reactivar perfil' : 'Desactivar perfil'}</button>
     </div>
-    <div class="foot-note" style="margin:-10px 0 16px 0;">Horario, modalidad y tarea corresponden al mes en curso. Para ver o editar otros meses, andá a Equipo y elegí el mes.</div>
 
     <div class="seg" id="colab-tabs" style="margin-bottom:16px;">
       <button data-tab="productividad" class="${tab==='productividad'?'active':''}">Productividad</button>
@@ -2293,7 +2296,6 @@ function renderColabProductividad(body, name){
       </table>
       </div>
     </div>
-    <div class="foot-note">Formato de tiempos hh:mm (ej. 04:15). Escribí "AD" en ATT si estuvo ausente ese mes.</div>
   `;
   const tbody = document.getElementById('colab-metrics-tbody');
   MONTH_KEYS.forEach(mk=>{
@@ -2639,7 +2641,6 @@ function renderProductividad(main){
       </table>
       </div>
     </div>
-    <div class="foot-note">AD = ausente/día libre ese mes. Elegí cualquier mes del año para cargar su productividad, tenga o no datos todavía. Los meses anteriores al actual se bloquean automáticamente para que no se editen por error; hacé doble clic en el nombre del mes para desbloquearlo si necesitás corregir algo.</div>
   `;
 
   document.getElementById('prod-month-tabs').addEventListener('click', (e)=>{
@@ -2713,7 +2714,7 @@ function renderMonitoreos(main){
       </div>
     </div>
     ${atrasados.length && !APP.bannerDismissed.monitoreos ? `<div class="banner">${iconAlert()} <span><b>${atrasados.length}</b> colaborador${atrasados.length>1?'es':''} llevan más de 10 días sin monitoreo.</span><button class="banner-close" data-banner="monitoreos" title="Cerrar">✕</button></div>` : (!atrasados.length ? `<div class="banner banner-ok">${iconOk()} <span>Todo el equipo está al día con sus monitoreos.</span></div>` : '')}
-    <div class="grid grid-2" style="grid-template-columns:1fr 1.5fr; margin-bottom:16px;">
+    <div class="grid grid-2 grid-mon" style="margin-bottom:16px;">
       <div class="card">
         <h3>Monitoreo Express</h3>
         <div class="scroll-x">
@@ -2745,7 +2746,6 @@ function renderMonitoreos(main){
       </div>
       ${statusLegend([['var(--status-done)','Realizada'],['var(--status-none)','Sin dato']])}
     </div>
-    <div class="foot-note">Regla de monitoreo: hasta 10 días = al día · 11–14 días = atrasado · más de 14 días = muy atrasado. Hacé clic en un nombre para abrir su ficha completa.</div>
   `;
   const tbody = document.getElementById('mon-tbody');
   rows.forEach(r=>{
@@ -2882,7 +2882,6 @@ function renderConexion(main){
       </table>
       </div>
     </div>
-    <div class="foot-note">Se muestran de lunes a sábado (los sábados son guardia, normalmente le toca a una persona por vez, una vez al mes). Escribí la hora como hh:mm y agregá una nota pegada al lado para justificar horarios especiales — ej. <b>13:00 G</b> (guardia), <b>13:35 FL</b> (flex, media jornada), <b>13:10 ART</b>, o cualquier otra demora justificada. Hacé clic en el cuadro de Entrada o Salida para pintarlo: 1er clic = verde, 2do clic = rojo, 3er clic = sin color. Los meses anteriores al actual se bloquean automáticamente para que no se editen por error; hacé doble clic en el mes para desbloquearlo si necesitás corregir algo.</div>
   `;
 
   document.getElementById('conex-month-tabs').addEventListener('click', (e)=>{
