@@ -734,7 +734,7 @@ const APP = {
   colabTab: 'productividad',
   lastUpdated: null,
   bannerDismissed: { resumen:false, monitoreos:false, birthdays:false },
-  overrides: { roster:{}, roster_month:{}, monitoreos:{}, prod_check:{}, metrics:{}, conex:{}, devol1:{}, devol2:{}, devol1_check:{}, devol2_check:{}, inbox:{}, nameRenames:{}, birthdays:{}, bajas:{}, notas_equipo:[] },
+  overrides: { roster:{}, roster_month:{}, monitoreos:{}, prod_check:{}, metrics:{}, conex:{}, devol1:{}, devol2:{}, devol1_check:{}, devol2_check:{}, inbox:{}, nameRenames:{}, birthdays:{}, bajas:{}, notas_equipo:[], personas:{} },
   unlockedMonths: new Set(), // meses anteriores desbloqueados manualmente para esta sesión (no se persiste)
 };
 function isPastMonth(mk){
@@ -751,7 +751,7 @@ const LOCAL_KEY = 'torre-control-overrides' + YEAR_SUFFIX;
 const SUPABASE_URL = 'https://kakjzaviulnccldccucl.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_AAPMZ4poPfvsJuYuKBW7rA_o5dMn5ND';
 const OVERRIDES_ROW_ID = YEAR===FIRST_YEAR ? 'main' : `y${YEAR}`;
-const DEFAULT_OVERRIDES = {roster:{},roster_month:{},monitoreos:{},prod_check:{},metrics:{},conex:{},devol1:{},devol2:{},devol1_check:{},devol2_check:{},inbox:{},nameRenames:{},birthdays:{},bajas:{},notas_equipo:[]};
+const DEFAULT_OVERRIDES = {roster:{},roster_month:{},monitoreos:{},prod_check:{},metrics:{},conex:{},devol1:{},devol2:{},devol1_check:{},devol2_check:{},inbox:{},nameRenames:{},birthdays:{},bajas:{},notas_equipo:[],personas:{}};
 const supabaseClient = (typeof window.supabase !== 'undefined' && SUPABASE_URL && SUPABASE_ANON_KEY)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
@@ -1255,6 +1255,7 @@ function migrateName(oldName, newName){
   rekeyProp(APP.overrides.inbox, oldName, newName);
   rekeyProp(APP.overrides.birthdays, oldName, newName);
   rekeyProp(APP.overrides.bajas, oldName, newName);
+  rekeyProp(JOINED, oldName, newName);
 
   if(COLOR[oldName]!=null){ COLOR[newName] = COLOR[oldName]; delete COLOR[oldName]; }
   const idx = NAMES.indexOf(oldName);
@@ -1413,9 +1414,13 @@ function bajaLabel(baja){
   const [y, m] = baja.split('-');
   return `${MONTH_LABELS[MONTH_KEYS[Number(m)-1]]} ${y}`;
 }
-function isActiveIn(name, mk){
+function hasLeft(name, mk){
   const baja = getBaja(name);
-  return !baja || monthId(mk || CURRENT_MONTH_KEY) < baja;
+  return !!baja && monthId(mk || CURRENT_MONTH_KEY) >= baja;
+}
+function isActiveIn(name, mk){
+  const joinedLater = JOINED[name] && monthId(mk || CURRENT_MONTH_KEY) < JOINED[name];
+  return !joinedLater && !hasLeft(name, mk);
 }
 function activeNames(mk){
   return NAMES.filter(n=> isActiveIn(n, mk));
@@ -1427,12 +1432,112 @@ async function setBaja(name, value){
   markDirty(`bajas.${name}`);
   await saveOverrides();
 }
+// Altas y eliminaciones hechas desde la página. APP.overrides.personas usa el
+// nombre original como clave: "YYYY-MM" = agregada, visible desde ese mes;
+// "eliminado" = quitada del todo (solo se permite si no tiene datos cargados).
+const JOINED = {}; // nombre actual -> mes de ingreso
+const originalName = name => Object.keys(APP.overrides.nameRenames || {}).find(k=> APP.overrides.nameRenames[k]===name) || name;
+function addToTeam(name){
+  if(NAMES.includes(name)) return;
+  RAW.roster.push({name});
+  COLOR[name] = PALETTE[NAMES.length % PALETTE.length];
+  NAMES.push(name);
+}
+function removeFromTeam(name){
+  const i = NAMES.indexOf(name);
+  if(i!==-1) NAMES.splice(i,1);
+  RAW.roster = RAW.roster.filter(r=> r.name!==name);
+  delete JOINED[name];
+}
+function applyStoredPeople(){
+  Object.entries(APP.overrides.personas || {}).forEach(([name, value])=>{
+    if(value==='eliminado') removeFromTeam(name);
+    else if(value){ addToTeam(name); JOINED[name] = value; }
+  });
+}
+async function savePerson(key, value){
+  if(!APP.overrides.personas) APP.overrides.personas = {};
+  APP.overrides.personas[key] = value;
+  markDirty(`personas.${key}`);
+  await saveOverrides();
+}
+async function addPerson(rawName, since){
+  if(!APP.isAdmin) return false;
+  const name = escapeHtml((rawName||'').trim().replace(/\s+/g,' '));
+  if(!name) return false;
+  const taken = [...NAMES, ...Object.keys(APP.overrides.nameRenames || {})].some(n=> n.toLowerCase()===name.toLowerCase());
+  if(taken){ alert('Ya existe una persona con ese nombre. Si dejó el equipo, reactivá su perfil desde su ficha.'); return false; }
+  addToTeam(name);
+  JOINED[name] = since;
+  await savePerson(name, since);
+  return true;
+}
+function hasValue(v){
+  if(v===null || v===undefined || v==='') return false;
+  return typeof v==='object' ? Object.values(v).some(hasValue) : true;
+}
+function personHasData(name){
+  const o = APP.overrides;
+  const flat = [o.monitoreos, o.prod_check, o.devol1, o.devol2, o.devol1_check, o.devol2_check, o.inbox, o.birthdays, RAW.prod_check, RAW.devoluciones, RAW.monitoreos];
+  const nested = [o.roster_month, o.metrics, o.conex, RAW.monthly_metrics, RAW.conex];
+  return flat.some(m=> hasValue(m && m[name]))
+    || nested.some(m=> Object.values(m||{}).some(x=> hasValue(x && x[name])));
+}
+// Con datos cargados se desactiva (conserva el historial); sin datos se elimina.
+async function quitPerson(name){
+  if(!APP.isAdmin) return;
+  if(personHasData(name)){ openBajaModal(name); return; }
+  if(!confirm(`¿Quitar a ${name} del equipo ${YEAR}? No tiene datos cargados.`)) return;
+  const key = originalName(name);
+  removeFromTeam(name);
+  await savePerson(key, 'eliminado');
+  render();
+}
+function openAddPersonModal(defaultMk){
+  const existing = document.getElementById('alta-modal-overlay');
+  if(existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'alta-modal-overlay';
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <form class="card modal-card" style="max-width:420px; width:100%; margin:0; display:flex; flex-direction:column; gap:14px;">
+      <h3 style="margin:0;">Agregar persona al equipo ${YEAR}</h3>
+      <input type="text" id="alta-name" placeholder="Nombre y apellido" required maxlength="60" autocomplete="off">
+      <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--ink);">
+        Aparece desde:
+        <select id="alta-month">
+          ${MONTH_KEYS.map(mk=>`<option value="${monthId(mk)}" ${mk===defaultMk?'selected':''}>${MONTH_LABELS[mk]} ${YEAR}</option>`).join('')}
+        </select>
+      </label>
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="btn" id="alta-cancel">Cancelar</button>
+        <button type="submit" class="btn primary">Agregar</button>
+      </div>
+    </form>
+  `;
+  document.body.appendChild(overlay);
+  requestAnimationFrame(()=> overlay.classList.add('modal-visible'));
+  const closeModal = ()=>{
+    overlay.classList.remove('modal-visible');
+    overlay.addEventListener('transitionend', ()=> overlay.remove(), { once:true });
+  };
+  overlay.addEventListener('click', (e)=>{ if(e.target===overlay) closeModal(); });
+  overlay.querySelector('#alta-cancel').addEventListener('click', closeModal);
+  overlay.querySelector('form').addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    if(await addPerson(overlay.querySelector('#alta-name').value, overlay.querySelector('#alta-month').value)){
+      closeModal();
+      render();
+    }
+  });
+  overlay.querySelector('#alta-name').focus();
+}
 // Opciones de persona para los selectores (ficha y exportar PDF): primero el
 // equipo actual y, aparte, quienes ya no están, para poder consultar su historial.
 function personOptionsHtml(selected){
   const opt = n=> `<option value="${n}" ${n===selected?'selected':''}>${n}</option>`;
-  const inactivos = NAMES.filter(n=> !isActiveIn(n));
-  return activeNames().map(opt).join('')
+  const inactivos = NAMES.filter(n=> hasLeft(n));
+  return NAMES.filter(n=> !hasLeft(n)).map(opt).join('')
     + (inactivos.length ? `<optgroup label="Ya no están en el equipo">${inactivos.map(opt).join('')}</optgroup>` : '');
 }
 function getEquipoNotas(){
@@ -1926,6 +2031,7 @@ function renderEquipo(main){
         </div>
       </div>
       ${exportPickerHtml('equipo-export-select', 'equipo-export-pdf')}
+      ${APP.isAdmin ? '<button class="btn primary" id="equipo-add-person">+ Agregar persona</button>' : ''}
     </div>
     <div class="card">
       <div class="scroll-x">
@@ -1960,6 +2066,8 @@ function renderEquipo(main){
     render();
   });
   wireExportPicker('equipo-export-select', 'equipo-export-pdf');
+  const addBtn = document.getElementById('equipo-add-person');
+  if(addBtn) addBtn.addEventListener('click', ()=> openAddPersonModal(mk));
   const tbody = document.getElementById('equipo-tbody');
   activeNames(mk).forEach(name=>{
     const rm = getRosterMonth(name, mk);
@@ -1977,6 +2085,7 @@ function renderEquipo(main){
             <button class="name-edit-btn" data-name="${name}" title="Renombrar">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
+            ${APP.isAdmin ? `<button class="name-edit-btn quit-btn" data-name="${name}" title="Quitar del equipo">✕</button>` : ''}
           </div>
         </div>
       </td>
@@ -1994,7 +2103,10 @@ function renderEquipo(main){
   main.querySelectorAll('[data-open]').forEach(el=>{
     el.addEventListener('click', ()=> goToColaborador(el.dataset.open));
   });
-  tbody.querySelectorAll('.name-edit-btn').forEach(btn=>{
+  tbody.querySelectorAll('.quit-btn').forEach(btn=>{
+    btn.addEventListener('click', (e)=>{ e.stopPropagation(); quitPerson(btn.dataset.name); });
+  });
+  tbody.querySelectorAll('.name-edit-btn:not(.quit-btn)').forEach(btn=>{
     btn.addEventListener('click', (e)=>{
       e.stopPropagation();
       if(!APP.isAdmin) return;
@@ -2111,7 +2223,7 @@ function renderEquipo(main){
 // Aviso al pie de Equipo con quienes ya no figuran en el mes elegido, con
 // acceso a su ficha para consultar el historial.
 function bajasNoteHtml(mk){
-  const fuera = NAMES.filter(n=> !isActiveIn(n, mk));
+  const fuera = NAMES.filter(n=> hasLeft(n, mk));
   if(!fuera.length) return '';
   return `<div class="foot-note" style="text-align:left; margin-top:12px;">Ya no están en el equipo en ${MONTH_LABELS[mk]}: ${fuera.map(n=>
     `<span data-open="${n}" style="cursor:pointer; text-decoration:underline; font-weight:600;">${n}</span> (desde ${bajaLabel(getBaja(n))})`).join(', ')}.</div>`;
@@ -2216,7 +2328,7 @@ function renderColaborador(main){
       </div>
       <div>${modalidadSelect(name, rm.modalidad, CURRENT_MONTH_KEY)}</div>
       <div>${monitoreoBadge(mon)}</div>
-      ${baja ? `<span class="badge neutral">${isActiveIn(name) ? 'Sale del equipo en' : 'Fuera del equipo desde'} ${bajaLabel(baja)}</span>` : ''}
+      ${baja ? `<span class="badge neutral">${hasLeft(name) ? 'Fuera del equipo desde' : 'Sale del equipo en'} ${bajaLabel(baja)}</span>` : ''}
       <button class="btn" id="colab-baja-btn">${baja ? 'Reactivar perfil' : 'Desactivar perfil'}</button>
     </div>
 
@@ -2971,6 +3083,7 @@ function initYearSelect(){
   initYearSelect();
   await initAuthGate();
   await loadOverrides();
+  applyStoredPeople();
   applyStoredRenames();
   // reconstruct any dates the user added manually (persisted only in overrides)
   Object.keys(APP.overrides.conex||{}).forEach(date=>{
